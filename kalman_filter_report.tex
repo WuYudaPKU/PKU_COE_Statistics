@@ -1,0 +1,387 @@
+\documentclass[UTF8,12pt]{ctexart}
+
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,bm}
+\usepackage{enumitem}
+\usepackage{hyperref}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue
+}
+
+\newtheorem{theorem}{定理}
+\newtheorem{proposition}{命题}
+\newtheorem{lemma}{引理}
+\newtheorem{remark}{注}
+
+\title{卡尔曼滤波及其改进算法}
+\author{}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{卡尔曼滤波的历史及应用}
+
+% 本节由小组其他成员撰写。
+% 建议内容包括：Kalman 滤波的提出背景、在航天导航中的早期应用、
+% 以及在控制、信号处理、金融建模、机器人定位等方向的现代应用。
+
+\section{经典的卡尔曼滤波实现}
+
+% 暂时留空
+
+\subsection{线性高斯状态空间模型}
+
+首先给出模型中各个量的含义。设系统在时刻 $k$ 的隐含状态为
+\[
+    x_k \in \mathbb{R}^n,
+\]
+观测向量为
+\[
+    y_k \in \mathbb{R}^m.
+\]
+状态转移矩阵记为 $F_k \in \mathbb{R}^{n\times n}$，它描述上一时刻状态 $x_{k-1}$ 对当前状态 $x_k$ 的线性影响；控制矩阵记为 $B_k \in \mathbb{R}^{n\times r}$，已知控制输入记为 $u_k \in \mathbb{R}^r$；观测矩阵记为 $H_k \in \mathbb{R}^{m\times n}$，它描述状态变量如何线性地反映到观测变量中。
+
+随机扰动项 $w_k$ 称为过程噪声，它表示状态演化中未被确定性模型解释的随机部分；观测误差项 $v_k$ 称为观测噪声，它表示测量过程中的随机误差。过程噪声与观测噪声满足
+\begin{equation}
+    w_k \sim \mathcal{N}(0,Q_k),
+    \qquad
+    v_k \sim \mathcal{N}(0,R_k),
+    \label{eq:noise_assumption}
+\end{equation}
+其中 $Q_k$ 与 $R_k$ 分别为过程噪声和观测噪声的协方差矩阵，并假设
+\[
+    Q_k \succeq 0,\qquad R_k \succ 0\footnote{对称矩阵 $A\succeq 0$ 表示 $A$ 半正定，即任意向量 $z$ 都满足 $z^{\mathsf{T}}Az\geq 0$；$A\succ 0$ 表示 $A$ 正定，即任意非零向量 $z$ 都满足 $z^{\mathsf{T}}Az>0$。}.
+\]
+
+在上述记号下，经典卡尔曼滤波考虑如下离散时间线性状态空间模型：
+\begin{equation}
+    x_k = F_k x_{k-1} + B_k u_k + w_k,
+    \label{eq:state_equation}
+\end{equation}
+\begin{equation}
+    y_k = H_k x_k + v_k.
+    \label{eq:observation_equation}
+\end{equation}
+进一步假设 $\{w_k\}$、$\{v_k\}$ 以及初始状态 $x_0$ 相互独立，且
+\begin{equation}
+    x_0 \sim \mathcal{N}(\hat{x}_{0|0},P_{0|0}).
+    \label{eq:initial_distribution}
+\end{equation}
+
+记
+\[
+    \mathcal{Y}_k=\sigma(y_1,\ldots,y_k)
+\]
+为截至时刻 $k$ 的全部观测信息所生成的 $\sigma$-代数\footnote{这里可将 $\mathcal{Y}_k$ 理解为由 $y_1,\ldots,y_k$ 所包含的全部信息；条件期望 $\mathbb{E}(x_k\mid \mathcal{Y}_k)$ 即是在这些信息已知时对 $x_k$ 的最优均方估计。}。卡尔曼滤波的目标是在每一个时刻递推计算条件均值
+\begin{equation}
+    \hat{x}_{k|k}
+    =
+    \mathbb{E}(x_k\mid \mathcal{Y}_k),
+    \label{eq:posterior_mean}
+\end{equation}
+以及相应的条件协方差矩阵
+\begin{equation}
+    P_{k|k}
+    =
+    \operatorname{Cov}(x_k-\hat{x}_{k|k}\mid \mathcal{Y}_k).
+    \label{eq:posterior_cov}
+\end{equation}
+这里的记号 $\hat{x}_{k|k}$ 表示“利用 $1,\ldots,k$ 时刻的观测对 $x_k$ 作出的估计”，而 $\hat{x}_{k|k-1}$ 则表示“只利用 $1,\ldots,k-1$ 时刻的观测对 $x_k$ 作出的预测”。这种记号本质上是在区分条件分布中所给定的信息集。
+
+\subsection{预测步骤}
+
+假设在时刻 $k-1$ 已经得到后验估计 $\hat{x}_{k-1|k-1}$ 及其误差协方差矩阵 $P_{k-1|k-1}$。由状态方程 \eqref{eq:state_equation} 可得
+\begin{equation}
+    \hat{x}_{k|k-1}
+    =
+    \mathbb{E}(x_k\mid \mathcal{Y}_{k-1})
+    =
+    F_k\hat{x}_{k-1|k-1}+B_ku_k.
+    \label{eq:prediction_mean}
+\end{equation}
+预测误差为
+\[
+    x_k-\hat{x}_{k|k-1}
+    =
+    F_k(x_{k-1}-\hat{x}_{k-1|k-1})+w_k.
+\]
+由于 $w_k$ 与 $\mathcal{Y}_{k-1}$ 独立，且均值为零，因此预测误差协方差矩阵为
+\begin{equation}
+    P_{k|k-1}
+    =
+    \operatorname{Cov}(x_k-\hat{x}_{k|k-1}\mid \mathcal{Y}_{k-1})
+    =
+    F_kP_{k-1|k-1}F_k^{\mathsf{T}}+Q_k.
+    \label{eq:prediction_cov}
+\end{equation}
+
+预测步骤的统计含义是：在尚未观察到 $y_k$ 之前，仅根据系统动力学和过去的观测信息，给出 $x_k$ 的先验分布。在线性高斯假设下，有
+\begin{equation}
+    x_k\mid \mathcal{Y}_{k-1}
+    \sim
+    \mathcal{N}(\hat{x}_{k|k-1},P_{k|k-1}).
+    \label{eq:prior_distribution}
+\end{equation}
+
+\subsection{更新步骤}
+
+当新的观测 $y_k$ 到达后，需要利用观测方程 \eqref{eq:observation_equation} 修正先验估计。为刻画当前观测中无法由过去观测预测出来的部分，定义创新项为
+\begin{equation}
+    \nu_k
+    =
+    y_k-H_k\hat{x}_{k|k-1}.
+    \label{eq:innovation}
+\end{equation}
+它表示实际观测与预测观测之间的偏差。由 \eqref{eq:observation_equation} 与 \eqref{eq:prior_distribution} 可得
+\[
+    y_k\mid \mathcal{Y}_{k-1}
+    \sim
+    \mathcal{N}(H_k\hat{x}_{k|k-1},S_k),
+\]
+其中
+\begin{equation}
+    S_k
+    =
+    H_kP_{k|k-1}H_k^{\mathsf{T}}+R_k
+    \label{eq:innovation_cov}
+\end{equation}
+称为创新协方差矩阵。为了将先验预测与创新项进行加权融合，引入卡尔曼增益 $K_k$。它是一个权重矩阵，用于决定估计更新时对观测信息的吸收程度，定义为
+
+\begin{equation}
+    K_k
+    =
+    P_{k|k-1}H_k^{\mathsf{T}}S_k^{-1}.
+    \label{eq:kalman_gain}
+\end{equation}
+于是，后验均值更新为
+\begin{equation}
+    \hat{x}_{k|k}
+    =
+    \hat{x}_{k|k-1}+K_k\nu_k.
+    \label{eq:update_mean}
+\end{equation}
+对应的后验协方差矩阵可写为
+\begin{equation}
+    P_{k|k}
+    =
+    (I-K_kH_k)P_{k|k-1}.
+    \label{eq:update_cov_simple}
+\end{equation}
+
+\subsection{卡尔曼增益的最优性推导}
+
+为了说明 \eqref{eq:kalman_gain} 中卡尔曼增益的来源，考虑如下形式的线性修正估计：
+\begin{equation}
+    \tilde{x}_{k|k}
+    =
+    \hat{x}_{k|k-1}
+    +
+    K_k(y_k-H_k\hat{x}_{k|k-1}),
+    \label{eq:linear_update_general}
+\end{equation}
+其中 $K_k$ 暂视为待选择矩阵。令先验误差
+\[
+    e_{k|k-1}=x_k-\hat{x}_{k|k-1},
+\]
+则后验误差为
+\begin{align}
+    e_{k|k}
+    &=
+    x_k-\tilde{x}_{k|k} \nonumber\\
+    &=
+    x_k-\hat{x}_{k|k-1}
+    -
+    K_k(H_kx_k+v_k-H_k\hat{x}_{k|k-1}) \nonumber\\
+    &=
+    (I-K_kH_k)e_{k|k-1}-K_kv_k.
+    \label{eq:posterior_error}
+\end{align}
+由 $e_{k|k-1}$ 与 $v_k$ 独立可知，后验误差协方差矩阵为
+\begin{equation}
+    P_{k|k}(K_k)
+    =
+    (I-K_kH_k)P_{k|k-1}(I-K_kH_k)^{\mathsf{T}}
+    +
+    K_kR_kK_k^{\mathsf{T}}.
+    \label{eq:cov_as_function}
+\end{equation}
+若以均方误差
+\[
+    J(K_k)
+    =
+    \operatorname{tr}\bigl(P_{k|k}(K_k)\bigr)
+\]
+为目标函数，则对 $K_k$ 求导并令其为零，可得
+\begin{equation}
+    K_k(H_kP_{k|k-1}H_k^{\mathsf{T}}+R_k)
+    =
+    P_{k|k-1}H_k^{\mathsf{T}}.
+\end{equation}
+由于 $R_k\succ 0$，矩阵
+\[
+    S_k=H_kP_{k|k-1}H_k^{\mathsf{T}}+R_k
+\]
+正定，从而可逆。因此最优增益为
+\[
+    K_k
+    =
+    P_{k|k-1}H_k^{\mathsf{T}}S_k^{-1},
+\]
+这正是公式 \eqref{eq:kalman_gain}。
+
+\subsection{条件正态分布视角}
+
+从概率论角度看，经典卡尔曼滤波也可以理解为多元正态条件分布公式的递推应用。在线性高斯假设下，
+\[
+    x_k\mid \mathcal{Y}_{k-1}
+    \sim
+    \mathcal{N}(\hat{x}_{k|k-1},P_{k|k-1}),
+\]
+且
+\[
+    y_k=H_kx_k+v_k.
+\]
+因此，在给定 $\mathcal{Y}_{k-1}$ 后，$x_k$ 与 $y_k$ 联合服从正态分布，并满足
+\begin{equation}
+    \operatorname{Cov}(x_k,y_k\mid \mathcal{Y}_{k-1})
+    =
+    P_{k|k-1}H_k^{\mathsf{T}}.
+    \label{eq:cross_cov}
+\end{equation}
+由多元正态分布的条件期望公式可得
+\begin{align}
+    \mathbb{E}(x_k\mid \mathcal{Y}_k)
+    &=
+    \hat{x}_{k|k-1}
+    +
+    \operatorname{Cov}(x_k,y_k\mid \mathcal{Y}_{k-1})
+    S_k^{-1}
+    (y_k-H_k\hat{x}_{k|k-1}) \nonumber\\
+    &=
+    \hat{x}_{k|k-1}
+    +
+    P_{k|k-1}H_k^{\mathsf{T}}S_k^{-1}
+    (y_k-H_k\hat{x}_{k|k-1}),
+\end{align}
+这与 \eqref{eq:update_mean} 完全一致。
+
+由于条件均值是均方误差意义下的最优估计，因此在上述模型假设下有
+\begin{equation}
+    \hat{x}_{k|k}
+    =
+    \arg\min_{\hat{x}\in L^2(\mathcal{Y}_k)}
+    \mathbb{E}\bigl[\|x_k-\hat{x}\|^2\bigr].
+    \label{eq:mmse}
+\end{equation}
+这里 $L^2(\mathcal{Y}_k)$ 表示所有由观测信息 $\mathcal{Y}_k$ 决定且二阶矩有限的估计量构成的集合。这说明经典卡尔曼滤波不仅是一个工程上高效的递推算法，而且具有严格的概率统计最优性。
+
+\subsection{算法流程}
+
+综上，经典卡尔曼滤波可以概括为如下递推算法。
+
+\begin{enumerate}[label=\textbf{步骤 \arabic*.},leftmargin=2.5cm]
+    \item \textbf{初始化。}
+    给定初始估计与协方差矩阵：
+    \[
+        \hat{x}_{0|0},\qquad P_{0|0}.
+    \]
+
+    \item \textbf{预测。}
+    对 $k=1,2,\ldots$，计算
+    \[
+        \hat{x}_{k|k-1}
+        =
+        F_k\hat{x}_{k-1|k-1}+B_ku_k,
+    \]
+    \[
+        P_{k|k-1}
+        =
+        F_kP_{k-1|k-1}F_k^{\mathsf{T}}+Q_k.
+    \]
+
+    \item \textbf{计算创新。}
+    \[
+        \nu_k
+        =
+        y_k-H_k\hat{x}_{k|k-1},
+        \qquad
+        S_k
+        =
+        H_kP_{k|k-1}H_k^{\mathsf{T}}+R_k.
+    \]
+
+    \item \textbf{计算卡尔曼增益。}
+    \[
+        K_k
+        =
+        P_{k|k-1}H_k^{\mathsf{T}}S_k^{-1}.
+    \]
+
+    \item \textbf{更新估计。}
+    \[
+        \hat{x}_{k|k}
+        =
+        \hat{x}_{k|k-1}+K_k\nu_k.
+    \]
+
+    \item \textbf{更新协方差。}
+    \[
+        P_{k|k}
+        =
+        (I-K_kH_k)P_{k|k-1}.
+    \]
+\end{enumerate}
+
+\subsection{本节小结}
+
+本节从线性高斯状态空间模型出发，推导了经典卡尔曼滤波的预测方程、更新方程与卡尔曼增益公式，并从最小均方误差和条件正态分布两个角度解释了其统计最优性。经典卡尔曼滤波的核心优势在于递推结构：每一步只需要上一时刻的估计结果与当前观测，而无需保存全部历史数据，因此特别适用于实时估计问题。
+
+不过，经典卡尔曼滤波的严格最优性依赖于线性系统与高斯噪声假设。当系统动力学或观测方程存在明显非线性，或者噪声分布显著偏离高斯分布时，就需要发展改进算法。
+
+\clearpage
+
+\appendix
+
+\section{符号说明}
+
+为便于查阅，本文第二部分中常用符号汇总如下。
+
+\begin{center}
+\renewcommand{\arraystretch}{1.35}
+\begin{tabular}{p{0.22\textwidth}p{0.68\textwidth}}
+\hline
+符号 & 含义 \\
+\hline
+$k$ & 离散时间指标。 \\
+$x_k\in\mathbb{R}^n$ & 时刻 $k$ 的系统隐含状态。 \\
+$y_k\in\mathbb{R}^m$ & 时刻 $k$ 的观测向量。 \\
+$u_k\in\mathbb{R}^r$ & 时刻 $k$ 的已知控制输入。 \\
+$F_k$ & 状态转移矩阵，描述 $x_{k-1}$ 对 $x_k$ 的线性影响。 \\
+$B_k$ & 控制矩阵，描述控制输入 $u_k$ 对状态的影响。 \\
+$H_k$ & 观测矩阵，描述状态 $x_k$ 如何线性地反映到观测 $y_k$ 中。 \\
+$w_k$ & 过程噪声，表示状态演化中的随机扰动。 \\
+$v_k$ & 观测噪声，表示测量过程中的随机误差。 \\
+$Q_k$ & 过程噪声 $w_k$ 的协方差矩阵。 \\
+$R_k$ & 观测噪声 $v_k$ 的协方差矩阵。 \\
+$\mathcal{Y}_k$ & 由 $y_1,\ldots,y_k$ 生成的观测信息。 \\
+$\hat{x}_{k|k-1}$ & 基于 $1,\ldots,k-1$ 时刻观测对 $x_k$ 作出的先验预测。 \\
+$P_{k|k-1}$ & 先验预测误差协方差矩阵。 \\
+$\hat{x}_{k|k}$ & 基于 $1,\ldots,k$ 时刻观测对 $x_k$ 作出的后验估计。 \\
+$P_{k|k}$ & 后验估计误差协方差矩阵。 \\
+$\nu_k$ & 创新项，即实际观测与预测观测之间的偏差。 \\
+$S_k$ & 创新协方差矩阵。 \\
+$K_k$ & 卡尔曼增益，用于控制观测信息在更新中的权重。 \\
+$I$ & 适当维数的单位矩阵。 \\
+$\mathcal{N}(\mu,\Sigma)$ & 均值为 $\mu$、协方差矩阵为 $\Sigma$ 的多元正态分布。 \\
+$A^{\mathsf{T}}$ & 矩阵 $A$ 的转置。 \\
+\hline
+\end{tabular}
+\end{center}
+
+\end{document}
